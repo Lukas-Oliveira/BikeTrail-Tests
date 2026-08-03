@@ -1,2 +1,6 @@
-Metrics/*
-!Metrics/.gitkeep
+Consumo-Recursos/Metrics/*
+!Consumo-Recursos/Metrics/.gitkeep
+
+Inicializacao/.venv/
+Inicializacao/device_timestamp/*
+Inicializacao/results/*

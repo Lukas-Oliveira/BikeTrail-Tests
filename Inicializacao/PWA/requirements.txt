@@ -1,0 +1,2 @@
+docutils==0.22.2
+statistics==1.0.3.5
