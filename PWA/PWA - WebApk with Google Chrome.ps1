@@ -1,28 +1,26 @@
 [System.Threading.Thread]::CurrentThread.CurrentCulture   = [System.Globalization.CultureInfo]::GetCultureInfo("en-US");
 [System.Threading.Thread]::CurrentThread.CurrentUICulture = [System.Globalization.CultureInfo]::GetCultureInfo("en-US");
 
-$Global:MetricsJobs = $null;
+$Global:MetricsJobs         = $null;
 $Global:MainMetricsFilePath = "../Metrics/"
-$Global:ProcessId = $null;
+$Global:ProcessId           = $null;
+$Global:AdbHost             = "192.168.11.2:41575";
+$Global:WebApkPackage       = "org.chromium.webapk.a115dd705ae6e94a8_v2";
 
 function Get-PWAProcess
 {
-  $PWAPackageName = "org.chromium.webapk.a391ce85e3408646c_v2"
+  # $PWAPackageName = "org.chromium.webapk.a391ce85e3408646c_v2"
   $process = $null
 
   try
   {
     Write-Host "Buscando processo do PWA" -ForegroundColor Yellow
-    $psCommand = "adb -s 192.168.11.3:40241 shell ps -o PID,USER,NAME | Select-String -Pattern $PWAPackageName"
+    $psCommand = "adb -s $AdbHost shell ps -o PID,USER,NAME | Select-String -Pattern $WebApkPackage"
     $processOutput = Invoke-Expression -Command $psCommand
-
-    Write-Host "PWAProcessOutput:"
-    Write-Host $processOutput
-    Write-Host ""
 
     foreach ($line in $processOutput)
     {
-      if ($line -match $PWAPackageName)
+      if ($line -match $WebApkPackage)
       {
         $outputLine = $line.Line.ToString().Trim()
 
@@ -55,7 +53,7 @@ function Get-ProcessesByPackageName
   try
   {
     Write-Host "Buscando processos para o pacote: $PackageName" -ForegroundColor Yellow
-    $psCommand = "adb -s 192.168.11.3:40241 shell ps -o PID,USER,NAME | Select-String -Pattern $PackageName"
+    $psCommand = "adb -s $AdbHost shell ps -o PID,USER,NAME | Select-String -Pattern $PackageName"
     $processOutput = Invoke-Expression -Command $psCommand
 
     Write-Host "ProcessOutput:"
@@ -97,7 +95,6 @@ function Stop-AndRemoveAllJobs
   )
 
   Write-Host "Parando todos os jobs:" -ForegroundColor Green
-
   $jobs = Get-Job
 
   if ($jobs.Count -eq 0)
@@ -109,10 +106,9 @@ function Stop-AndRemoveAllJobs
   }
 
   Write-Host "`t- Encontrados $($jobs.Count) job(s) para processar..." -ForegroundColor Yellow
-
   $stoppedCount = 0
   $removedCount = 0
-  $errors = [Sytem.Collections.Generic.List[string]]::new()
+  $errors       = [Sytem.Collections.Generic.List[string]]::new()
 
   foreach($job in $jobs)
   {
@@ -130,6 +126,7 @@ function Stop-AndRemoveAllJobs
 
       Start-Sleep -Milliseconds 500
     }
+
       
     Write-Host "`t`t`t- Removendo job..." -ForegroundColor White
     Remove-Job -Job $job -Force:$Force
@@ -148,7 +145,7 @@ function Stop-AndRemoveAllJobs
 function Start-MetricsCollection
 {
   param(
-    [Parameter(Mandatory=$false)]
+    [Parameter(Mandatory=$true)]
     [string]$PackageName,
 
     [Parameter(Mandatory=$false)]
@@ -163,96 +160,12 @@ function Start-MetricsCollection
 
   Write-Host "Iniciando coleta de métricas:" -ForegroundColor Green
 
-  # Define script para coleta de métricas.
-  $scriptBlock = {
-    param($ProcessId, $OutputFile, $Interval)
-
-    function Get-Metrics
-    {
-      param($ProcessId)
-
-      $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-
-      try
-      {
-        # Obter PID do aplicativo
-        # $pidOutput  = adb shell "pidof $PackageName";
-        # $packagePid = $pidOutput.Trim();
-        $packagePid = $ProcessId
-
-        if (-not $packagePid)
-        {
-          return @{
-            Timestamp = $timestamp
-            PID = "N/A"
-            CPU = "0"
-            MemoryKB = "0"
-            MemoryMB = "0"
-            Status = "App não encontrado"
-          }
-        }
-
-        # Coletar métricas de CPU
-        $cpuOutput = adb -s 192.168.11.3:40241 shell "top -n 1 -b -p $packagePid" | Select-String $packagePid
-        $cpuUsage  = "0"
-        if ($cpuOutput)
-        {
-          $cpuLine  = $cpuOutput -split '\s+'
-          $cpuUsage = $cpuLine[-4]
-        }        
-
-        # Coletar métricas de Memória
-        $memoryOutput = adb -s 192.168.11.3:40241 shell "dumpsys meminfo $packagePid | grep -E 'TOTAL.*:'"
-        $memoryKB     = "0"
-        if ($memoryOutput -match 'TOTAL PSS:\s+(\d+)')
-        {
-          $memoryKB = $matches[1]
-        }
-        $memoryMB = [math]::Round([double]$memoryKB / 1024, 2)
-
-        return @{
-          Timestamp = $timestamp
-          PID = $packagePid
-          CPU = $cpuUsage
-          MemoryKB = $memoryKB
-          MemoryMB = $memoryMB
-          Status = "OK"
-        }
-      }
-      catch
-      {
-        return @{
-          Timestamp = $timestamp
-          PID = "N/A"
-          CPU = "0"
-          MemoryKB = "0"
-          MemoryMB = "0"
-          Status = "Erro: $($_.Exception.Message)"
-        }
-      }
-    }
-
-    "Timestamp,PID,CPU(%),Memory(KB),Memory(MB),Status" | Out-File -FilePath $OutputFile -Encoding UTF8
-
-    while ($true)
-    {
-      $metrics = Get-Metrics -ProcessId $ProcessId
-
-      $line = "{0},{1},{2},{3},{4},{5}" -f $metrics.Timestamp, $metrics.PID, $metrics.CPU, $metrics.MemoryKB, ($metrics.MemoryMB.ToString() -replace ',', '.'), $metrics.Status
-      $line | Out-File -FilePath $OutputFile -Append -Encoding UTF8
-
-      Start-Sleep -Seconds $Interval
-    }
-  }
-
   $MainScriptBlock = {
-    param($ListOfProcesses, $OutputFile, $Interval)
+    param($ListOfProcesses, $OutputFile, $Interval, $AdbHost)
 
     function Get-Metrics
     {
-      param($ProcessId)
-
-      # $Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+      param($ProcessId, $AdbHost)
 
       try
       {
@@ -266,7 +179,8 @@ function Start-MetricsCollection
         }
 
         # Coletar métricas de CPU
-        $CpuOutput = adb -s 192.168.11.3:40241 shell "top -n 1 -b -p $ProcessId" | Select-String $ProcessId
+        $command   = "adb -s $AdbHost shell top -n 1 -b -p $ProcessId | Select-String $ProcessId"
+        $CpuOutput = Invoke-Expression -Command $command
         $CpuUsage  = "0"
         if ($CpuOutput)
         {
@@ -275,8 +189,9 @@ function Start-MetricsCollection
         }
 
         # Coletar métricas de Memória
-        $MemoryOutput = adb -s 192.168.11.3:40241 shell "dumpsys meminfo $ProcessId | grep -E 'TOTAL.*:'"
-        $MemoryKB = "0"
+        $command      = "adb -s $AdbHost shell dumpsys meminfo $ProcessId | Select-String 'TOTAL.*:'"
+        $MemoryOutput = Invoke-Expression -Command $command
+        $MemoryKB     = "0"
         if ($MemoryOutput -match "TOTAL PSS:\s+(\d+)")
         {
           $MemoryKB = [double]$matches[1]
@@ -317,7 +232,7 @@ function Start-MetricsCollection
 
       foreach ($Process in $ListOfProcesses)
       {
-        $Metrics = Get-Metrics -ProcessId $Process.PID
+        $Metrics = Get-Metrics -ProcessId $Process.PID -AdbHost $AdbHost
 
         $MainMetrics.CPU += $Metrics.CPU
         $MainMetrics.MemoryKB += $Metrics.MemoryKB
@@ -329,53 +244,30 @@ function Start-MetricsCollection
       $MainLine | Out-File -FilePath $OutputFile -Append -Encoding UTF8
       # Start-Sleep -Milliseconds 100
     }
-    
   }
 
   # Obtem a lista de todos os processos por nome do pacote.
   $listOfProcesses = Get-ProcessesByPackageName -PackageName $PackageName
-  $PWAProcess = Get-PWAProcess
-
-  # $listOfProcesses.Add($PWAProcess)
+  $PWAProcess      = Get-PWAProcess
   $listOfProcesses += $PWAProcess
 
   # Para e remove todos os scripts de coleta de métricas, caso ainda exista algum.
   Stop-AndRemoveAllJobs
 
   # Inicia o script de coleta de métricas para cada processo
-  <#
-  $Global:MetricsJobs = [System.Collections.ArrayList]@();
-  foreach($process in $listOfProcesses)
-  {
-    $FilePath = "..\Metrics\"+ $FileCounter.ToString("D2") +"_"+ $OutputFile +"_"+ $process.USER +"_"+ $process.PID +".csv";
-    $JobName = $process.USER +"_"+ $process.PID +"_"+ "Metric-Collection";
-    $CreatedJob = Start-Job -ScriptBlock $scriptBlock -ArgumentList $process.PID, $FilePath, $Interval -Name $JobName
-    $MetricsCollector = [PSCustomObject]@{
-      Job = $CreatedJob
-      MetricsFile = $FilePath
-    }
-    $Global:MetricsJobs.Add($MetricsCollector);
-    Write-Host "`t- Iniciando o Job: $($CreatedJob.Name)" -ForegroundColor Yellow
-    Write-Host "`t- Arquivo de coleta de métricas: $($FilePath)" -ForegroundColor Yellow
-    Write-Host "`t- Intervalo de coleta: $Interval segundo(s)" -ForegroundColor Yellow
-    Write-Host ""
-  }
-  #>
-
   $Global:MetricsJobs = [System.Collections.ArrayList]@();
 
   $MainFilePath = "..\Metrics\"+ $FileCounter.ToString("D2") +"_"+ $OutputFile +".csv"
   $MainJob      = "Main-Metric-Collection"
-  $CreatedJob   = Start-Job -ScriptBlock $MainScriptBlock -ArgumentList $listOfProcesses, $MainFilePath, $Interval -Name $MainJob
+  $CreatedJob   = Start-Job -ScriptBlock $MainScriptBlock -ArgumentList $listOfProcesses, $MainFilePath, $Interval, $Global:AdbHost -Name $MainJob
   $MetricsCollector = [PSCustomObject]@{
     Job = $CreatedJob
     MetricsFile = $MainFilePath
   }
   $Global:MetricsJobs.Add($MetricsCollector)
-
   $Global:MainMetricsFilePath = $MainFilePath
 
-  Write-Host "`t- Inician o Job Principal: $($CreatedJob.Name)" -ForegroundColor Yellow
+  Write-Host "`t- Iniciam o Job Principal: $($CreatedJob.Name)" -ForegroundColor Yellow
   Write-Host "`t- Arquivo de coleta de métricas: $($MainFilePath)" -ForegroundColor Yellow
   Write-Host "`t- Intervalo de coleta: $Interval segundo(s)" -ForegroundColor Yellow
   Write-Host ""
@@ -466,81 +358,178 @@ function Measure-MetricsCollectionFile
   "Período: $($data[0].Timestamp) até $($data[-1].Timestamp)" | Out-File -FilePath $reportFilename -Append -Encoding UTF8
 }
 
-for ($counter = 101; $counter -le 125; $counter++)
+function Run-SamsungA13Test
 {
-  # Inicia o aplicativo PWA
-  # adb shell am start -a android.intent.action.VIEW -d https://unmilled-brant-astylar.ngrok-free.dev/login.html
-  adb -s 192.168.11.3:40241 shell monkey -p org.chromium.webapk.a391ce85e3408646c_v2 1
-  Start-Sleep -Seconds 60
+  param(
+    [Parameter(Mandatory=$true)]
+    [int]$Iterations = 1
+  )
 
-  # Inicia a coleta de métricas
-  Start-MetricsCollection -PackageName "com.android.chrome" -OutputFile "pwa" -FileCounter $counter -Interval 1
-  Start-Sleep -Seconds 15
-
-  # Efetuar Login
-  adb -s 192.168.11.3:40241 shell input tap 150 1520;
-  Start-Sleep -Seconds 15;
-  
-  # Abrir a tela de pesquisa de rota
-  adb -s 192.168.11.3:40241 shell input tap 522 2170;
-  Start-Sleep -Seconds 15;
-  
-  # Seleciona a caixa de texto de pesquisa de rota
-  adb -s 192.168.11.3:40241 shell input tap 480 420;
-  Start-Sleep -Seconds 15;
-  
-  # Entra o texto de destino.
-  $destination = "Caetes I";
-  foreach ($character in $destination.ToCharArray())
+  for ($counter = 1; $counter -le $Iterations; $counter++)
   {
-    if ($character -eq " ")
-    {
-      adb -s 192.168.11.3:40241 shell input keyevent KEYCODE_SPACE;
-    }
-    else
-    {
-      adb -s 192.168.11.3:40241 shell input text "$character"
-    }
+    # Inicia o aplicativo PWA
+    # adb shell am start -a android.intent.action.VIEW -d https://unmilled-brant-astylar.ngrok-free.dev/login.html
+    adb -s $AdbHost shell monkey -p $WebApkPackage 1
+    Start-Sleep -Seconds 60
   
-    Start-Sleep -Milliseconds 200;
+    # Inicia a coleta de métricas
+    Start-MetricsCollection -PackageName "com.android.chrome" -OutputFile "pwa" -FileCounter $counter -Interval 1
+    Start-Sleep -Seconds 15
+  
+    # Efetuar Login
+    adb -s $AdbHost shell input tap 150 1520;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir a tela de pesquisa de rota
+    adb -s $AdbHost shell input tap 522 2170;
+    Start-Sleep -Seconds 15;
+    
+    # Seleciona a caixa de texto de pesquisa de rota
+    adb -s $AdbHost shell input tap 480 420;
+    Start-Sleep -Seconds 15;
+    
+    # Entra o texto de destino.
+    $destination = "Caetes I";
+    foreach ($character in $destination.ToCharArray())
+    {
+      if ($character -eq " ")
+      {
+        adb -s $AdbHost shell input keyevent KEYCODE_SPACE;
+      }
+      else
+      {
+        adb -s $AdbHost shell input text "$character"
+      }
+    
+      Start-Sleep -Milliseconds 200;
+    }
+    Start-Sleep -Seconds 15;
+    
+    # Seleciona o primeiro destino da caixa de sugestões.
+    adb -s $AdbHost shell input tap 600 500;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir novamente a tela de pesquisa de rota.
+    adb -s $AdbHost shell input tap 520 2170;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir a tela de conta do usuário.
+    adb -s $AdbHost shell input tap 840 2160
+    Start-Sleep -Seconds 15;
+    
+    # Efetuar logout.
+    adb -s $AdbHost shell input tap 110 750;
+    Start-Sleep -Seconds 15;
+  
+    # Parar coleta de métricas
+    Stop-MetricsCollection
+    Start-Sleep -Seconds 15
+  
+    # Analisar métrica
+    Measure-MetricsCollectionFile
+    Start-Sleep -Seconds 15
+  
+    # Encerra Processo do Aplicativo PWA
+    adb -s $AdbHost shell input keyevent KEYCODE_APP_SWITCH
+    Start-Sleep -Seconds 5
+    adb -s $AdbHost shell input tap 530 1900
+    Start-Sleep -Seconds 30
+  
+    # Encerra Processo através do PackageName
+    adb -s $AdbHost shell am force-stop com.android.chrome
+    adb -s $AdbHost shell am force-stop $WebApkPackage
+    Start-Sleep -Seconds 5
+  
+    # Tempo de Espera para a próxima iteração
+    Start-Sleep -Seconds 30
   }
-  Start-Sleep -Seconds 15;
-  
-  # Seleciona o primeiro destino da caixa de sugestões.
-  adb -s 192.168.11.3:40241 shell input tap 600 500;
-  Start-Sleep -Seconds 15;
-  
-  # Abrir novamente a tela de pesquisa de rota.
-  adb -s 192.168.11.3:40241 shell input tap 520 2170;
-  Start-Sleep -Seconds 15;
-  
-  # Abrir a tela de conta do usuário.
-  adb -s 192.168.11.3:40241 shell input tap 840 2160
-  Start-Sleep -Seconds 15;
-  
-  # Efetuar logout.
-  adb -s 192.168.11.3:40241 shell input tap 110 750;
-  Start-Sleep -Seconds 15;
-
-  # Parar coleta de métricas
-  Stop-MetricsCollection
-  Start-Sleep -Seconds 15
-
-  # Analisar métrica
-  Measure-MetricsCollectionFile
-  Start-Sleep -Seconds 15
-
-  # Encerra Processo do Aplicativo PWA
-  adb -s 192.168.11.3:40241 shell input keyevent KEYCODE_APP_SWITCH
-  Start-Sleep -Seconds 5
-  adb -s 192.168.11.3:40241 shell input tap 530 1900
-  Start-Sleep -Seconds 30
-
-  # Encerra Processo através do PackageName
-  adb -s 192.168.11.3:40241 shell am force-stop com.android.chrome
-  adb -s 192.168.11.3:40241 shell am force-stop org.chromium.webapk.a391ce85e3408646c_v2
-  Start-Sleep -Seconds 5
-
-  # Tempo de Espera para a próxima iteração
-  Start-Sleep -Seconds 30
 }
+
+function Run-MotorolaEdge60NeoTest
+{
+  param(
+    [Parameter(Mandatory=$true)]
+    [int]$Iterations = 1
+  )
+
+  for ($counter = 1; $counter -le $Iterations; $counter++)
+  {
+    # Inicia o aplicativo PWA
+    # adb shell am start -a android.intent.action.VIEW -d https://unmilled-brant-astylar.ngrok-free.dev/login.html
+    adb -s $AdbHost shell monkey -p $WebApkPackage 1
+    Start-Sleep -Seconds 60
+  
+    # Inicia a coleta de métricas
+    Start-MetricsCollection -PackageName "com.android.chrome" -OutputFile "pwa" -FileCounter $counter -Interval 1
+    Start-Sleep -Seconds 15
+  
+    # Efetuar Login
+    adb -s $AdbHost shell input tap 110 1580;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir a tela de pesquisa de rota
+    adb -s $AdbHost shell input tap 610 2430;
+    Start-Sleep -Seconds 15;
+    
+    # Seleciona a caixa de texto de pesquisa de rota
+    adb -s $AdbHost shell input tap 300 480;
+    Start-Sleep -Seconds 15;
+    
+    # Entra o texto de destino.
+    $destination = "Caetes I";
+    foreach ($character in $destination.ToCharArray())
+    {
+      if ($character -eq " ")
+      {
+        adb -s $AdbHost shell input keyevent KEYCODE_SPACE;
+      }
+      else
+      {
+        adb -s $AdbHost shell input text "$character"
+      }
+    
+      Start-Sleep -Milliseconds 200;
+    }
+    Start-Sleep -Seconds 15;
+    
+    # Seleciona o primeiro destino da caixa de sugestões.
+    adb -s $AdbHost shell input tap 200 530;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir novamente a tela de pesquisa de rota.
+    adb -s $AdbHost shell input tap 610 2430;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir a tela de conta do usuário.
+    adb -s $AdbHost shell input tap 930 2430
+    Start-Sleep -Seconds 15;
+    
+    # Efetuar logout.
+    adb -s $AdbHost shell input tap 175 830;
+    Start-Sleep -Seconds 15;
+  
+    # Parar coleta de métricas
+    Stop-MetricsCollection
+    Start-Sleep -Seconds 15
+  
+    # Analisar métrica
+    Measure-MetricsCollectionFile
+    Start-Sleep -Seconds 15
+  
+    # Encerra Processo do Aplicativo PWA
+    adb -s $AdbHost shell input keyevent KEYCODE_APP_SWITCH
+    Start-Sleep -Seconds 5
+    adb -s $AdbHost shell input tap 670 2450
+    Start-Sleep -Seconds 30
+  
+    # Encerra Processo através do PackageName
+    adb -s $AdbHost shell am force-stop com.android.chrome
+    adb -s $AdbHost shell am force-stop $WebApkPackage
+    Start-Sleep -Seconds 5
+  
+    # Tempo de Espera para a próxima iteração
+    Start-Sleep -Seconds 30
+  }
+}
+
+Run-MotorolaEdge60NeoTest -Iterations 10

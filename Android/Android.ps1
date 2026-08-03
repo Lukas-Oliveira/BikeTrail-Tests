@@ -196,71 +196,162 @@ function Measure-MetricsCollectionFile
   "Período: $($data[0].Timestamp) até $($data[-1].Timestamp)" | Out-File -FilePath $reportFilename -Append -Encoding UTF8
 }
 
-for ($counter = 1; $counter -le 125; $counter++)
+function Run-SamsungA13Test
 {
-  # Abre o Aplicativo Android
-  adb shell monkey -p com.biketrail -c android.intent.category.LAUNCHER 1
-  Start-Sleep -Seconds 25
+  param(
+    [Parameter(Mandatory=$true)]
+    [int]$Iterations = 1
+  )
 
-  # Inicia a coleta de métricas
-  Start-MetricsCollection -PackageName "com.biketrail" -OutputFile "android" -FileCounter $counter -Interval 1
-  Start-Sleep -Seconds 5
-
-  # Efetuar Login
-  adb shell input tap 150 1600;
-  Start-Sleep -Seconds 15;
-  
-  # Abrir a tela de pesquisa de rota
-  adb shell input tap 520 2150;
-  Start-Sleep -Seconds 5;
-  
-  # Seleciona a caixa de texto de pesquisa de rota
-  adb shell input tap 480 320;
-  Start-Sleep -Seconds 5;
-  
-  # Entra o texto de destino.
-  $destination = "Caetes I";
-  foreach ($character in $destination.ToCharArray())
+  for ($counter = 1; $counter -le $Iterations; $counter++)
   {
-    if ($character -eq " ")
+    # Abre o Aplicativo Android
+    adb shell monkey -p com.biketrail -c android.intent.category.LAUNCHER 1
+    Start-Sleep -Seconds 60
+
+    # Inicia a coleta de métricas
+    Start-MetricsCollection -PackageName "com.biketrail" -OutputFile "android" -FileCounter $counter -Interval 1
+    Start-Sleep -Seconds 15
+
+    # Efetuar Login
+    adb shell input tap 150 1600;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir a tela de pesquisa de rota
+    adb shell input tap 520 2150;
+    Start-Sleep -Seconds 15;
+    
+    # Seleciona a caixa de texto de pesquisa de rota
+    adb shell input tap 480 320;
+    Start-Sleep -Seconds 15;
+    
+    # Entra o texto de destino.
+    $destination = "Caetes I";
+    foreach ($character in $destination.ToCharArray())
     {
-      adb shell input keyevent KEYCODE_SPACE;
+      if ($character -eq " ")
+      {
+        adb shell input keyevent KEYCODE_SPACE;
+      }
+      else
+      {
+        adb shell input text "$character"
+      }
+    
+      Start-Sleep -Milliseconds 200;
     }
-    else
-    {
-      adb shell input text "$character"
-    }
-  
-    Start-Sleep -Milliseconds 200;
+    Start-Sleep -Seconds 15;
+    
+    # Seleciona o primeiro destino da caixa de sugestões.
+    adb shell input tap 440 440;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir novamente a tela de pesquisa de rota.
+    adb shell input tap 520 2150;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir a tela de conta do usuário.
+    adb shell input tap 900 2150
+    Start-Sleep -Seconds 15;
+    
+    # Efetuar logout.
+    adb shell input tap 80 650;
+    Start-Sleep -Seconds 15;
+
+    # Parar coleta de métricas
+    Stop-MetricsCollection
+    Start-Sleep -Seconds 15
+
+    # Analisar métria
+    Measure-MetricsCollectionFile
+    Start-Sleep -Seconds 15
+
+    # Fecha o Aplicativo
+    adb shell am force-stop com.biketrail
+    Start-Sleep -Seconds 5
+
+    # Tempo de Espera para a próxima iteração
+    Start-Sleep -Seconds 30
   }
-  Start-Sleep -Seconds 10;
-  
-  # Seleciona o primeiro destino da caixa de sugestões.
-  adb shell input tap 440 440;
-  Start-Sleep -Seconds 5;
-  
-  # Abrir novamente a tela de pesquisa de rota.
-  adb shell input tap 520 2150;
-  Start-Sleep -Seconds 5;
-  
-  # Abrir a tela de conta do usuário.
-  adb shell input tap 900 2150
-  Start-Sleep -Seconds 5;
-  
-  # Efetuar logout.
-  adb shell input tap 80 650;
-  Start-Sleep -Seconds 5;
-
-  # Parar coleta de métricas
-  Stop-MetricsCollection
-  Start-Sleep -Seconds 5
-
-  # Analisar métria
-  Measure-MetricsCollectionFile
-  Start-Sleep -Seconds 5
-
-  # Fecha o Aplicativo
-  adb shell am force-stop com.biketrail
-  Start-Sleep -Seconds 25
 }
 
+function Run-MotorolaEdge60NeoTest
+{
+  param(
+    [Parameter(Mandatory=$true)]
+    [int]$Iterations = 1
+  )
+
+    for ($counter = 1; $counter -le $Iterations; $counter++)
+  {
+    # Abre o Aplicativo Android
+    adb shell monkey -p com.biketrail -c android.intent.category.LAUNCHER 1
+    Start-Sleep -Seconds 60
+
+    # Inicia a coleta de métricas
+    Start-MetricsCollection -PackageName "com.biketrail" -OutputFile "android" -FileCounter $counter -Interval 1
+    Start-Sleep -Seconds 15
+
+    # Efetuar Login
+    adb shell input tap 150 1600;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir a tela de pesquisa de rota
+    adb shell input tap 600 2400;
+    Start-Sleep -Seconds 15;
+    
+    # Seleciona a caixa de texto de pesquisa de rota
+    adb shell input tap 630 350;
+    Start-Sleep -Seconds 15;
+    
+    # Entra o texto de destino.
+    $destination = "Caetes I";
+    foreach ($character in $destination.ToCharArray())
+    {
+      if ($character -eq " ")
+      {
+        adb shell input keyevent KEYCODE_SPACE;
+      }
+      else
+      {
+        adb shell input text "$character"
+      }
+    
+      Start-Sleep -Milliseconds 200;
+    }
+    Start-Sleep -Seconds 15;
+    
+    # Seleciona o primeiro destino da caixa de sugestões.
+    adb shell input tap 580 500;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir novamente a tela de pesquisa de rota.
+    adb shell input tap 600 2400;
+    Start-Sleep -Seconds 15;
+    
+    # Abrir a tela de conta do usuário.
+    adb shell input tap 1020 2400
+    Start-Sleep -Seconds 15;
+    
+    # Efetuar logout.
+    adb shell input tap 120 750;
+    Start-Sleep -Seconds 15;
+
+    # Parar coleta de métricas
+    Stop-MetricsCollection
+    Start-Sleep -Seconds 15
+
+    # Analisar métria
+    Measure-MetricsCollectionFile
+    Start-Sleep -Seconds 15
+
+    # Fecha o Aplicativo
+    adb shell am force-stop com.biketrail
+    Start-Sleep -Seconds 5
+
+    # Tempo de Espera para a próxima iteração
+    Start-Sleep -Seconds 30
+  }
+}
+
+Run-MotorolaEdge60NeoTest -Iterations 5
